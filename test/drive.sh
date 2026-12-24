@@ -1,0 +1,25 @@
+#!/bin/bash
+# Starts an agent once the action's worker has joined, and ends it as the run's name says:
+# github-done, github-stopped, github-killed; any other name gets none.
+export PATH="$HOME/.local/bin:$PATH"
+how=$(jq -r .inputs.name "$GITHUB_EVENT_PATH"); how=${how#github-}
+until_true() { for _ in $(seq 240); do eval "$1" && return 0; sleep .5; done; echo "never: $1"; return 1; }
+own() { vendetta agent list 2>/dev/null | jq -r ".agents[0]$1 // empty"; }
+until_true 'test/coordinator.sh workers 2>/dev/null | grep -q " linked"'
+test/coordinator.sh workers
+case $how in done|stopped|killed) ;; *) exit ;; esac
+echo "the agents' GH_TOKEN: $(tmux show-environment -g GH_TOKEN)"
+until_true 'vendetta agent create --provider claude --project actions-sandbox --cwd "$PWD" --name probe >/tmp/created 2>&1' || cat /tmp/created
+until_true '[ -n "$(own .process_key)" ]'
+until_true '[ "$(own .state)" = idle ]' || true
+vendetta agent list | jq -c '.agents[] | {state, managed, permission_mode, cwd, project}'
+pane=$(own .pane)
+until_true '[ -n "$(tmux show-options -p -t "$pane" remain-on-exit)" ]'
+tmux capture-pane -p -t "$pane" | grep -v '^ *$' | tail -8
+case $how in
+  done) tmux send-keys -t "$pane" -l /exit; sleep 1; tmux send-keys -t "$pane" Enter ;;
+  stopped) vendetta agent close "$(own .process_key)" | jq -c . ;;
+  killed) kill -KILL "$(own .pid)" ;;
+esac
+until_true '[ "$(tmux display -p -t "$pane" "#{pane_dead}")" = 1 ]'
+echo "ended ($how): $(tmux display -p -t "$pane" '#{pane_dead_status}/#{pane_dead_signal}')"

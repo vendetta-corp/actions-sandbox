@@ -1,0 +1,26 @@
+# As a project's own (docs.vendetta.sh/running/hosts), less Tailscale and the token: a coordinator
+# on the runner takes the place of the one Vendetta names. How the agent ends is the run's name.
+name: Vendetta agent
+run-name: ${{ inputs.name }}
+on:
+  workflow_dispatch:
+    inputs: { name: {}, run: {} }
+permissions:
+  contents: read
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: A coordinator here
+        run: test/coordinator.sh
+      - name: What will drive the agent
+        run: nohup test/drive.sh >/tmp/drive.log 2>&1 </dev/null &
+      - uses: ./integrations/github-action
+        env: { GH_TOKEN: stands-in-for-the-projects-own }
+      - name: What was seen
+        if: always()
+        run: |
+          cat /tmp/drive.log
+          echo "workers now: [$(test/coordinator.sh workers 2>&1)]"
