@@ -1,0 +1,63 @@
+name: Exits
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [term, slash-exit, kill, close, leave]
+    env:
+      ANTHROPIC_API_KEY: sk-ant-none-00000000000000000000
+    steps:
+      - name: Install
+        run: |
+          command -v tmux >/dev/null || sudo apt-get install -y -qq tmux >/dev/null
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://claude.ai/install.sh | bash >/dev/null &
+          case ${{ matrix.how }} in close|leave) curl -fsSL https://vendetta.sh/install.sh | bash -s -- --plugins tmux --yes >/tmp/install.log 2>&1 || tail -5 /tmp/install.log ;; esac
+          wait
+          nproc; free -g | sed -n 2p; df -h / | tail -1
+          jq -n --arg dir "$PWD" '{hasCompletedOnboarding: true, customApiKeyResponses: {approved: ["00000000000000000000"], rejected: []}, projects: {($dir): {hasTrustDialogAccepted: true}}}' > ~/.claude.json
+          printf '#!/bin/bash\nclaude "$@"; code=$?\necho $code > /tmp/agent-exit\nexit $code\n' > /tmp/run-claude; chmod +x /tmp/run-claude
+      - name: End it (${{ matrix.how }})
+        run: |
+          until_true() { for _ in $(seq 60); do eval "$1" && return 0; sleep .5; done; echo "never: $1"; return 1; }
+          report() { until_true '[ -s /tmp/agent-exit ]' || true; echo "RESULT ${{ matrix.how }}: exit $(cat /tmp/agent-exit 2>/dev/null || echo none)"; }
+          screen() { tmux capture-pane -p -t probe | grep -v '^ *$' | tail -6; }
+          case ${{ matrix.how }} in
+          term|slash-exit|kill)
+            tmux new-session -d -x 160 -y 50 -s probe /tmp/run-claude \; set -g remain-on-exit on
+            until_true "tmux capture-pane -p -t probe | grep -qE '^ *(❯|>)'" || true
+            screen; [ ! -e /tmp/agent-exit ] || echo "ended by itself"
+            pid=$(pgrep -P "$(tmux display -p -t probe '#{pane_pid}')" | head -1)
+            case ${{ matrix.how }} in
+              term) kill -TERM "$pid" ;;
+              kill) kill -KILL "$pid" ;;
+              slash-exit) tmux send-keys -t probe -l /exit; sleep 1; tmux send-keys -t probe Enter ;;
+            esac
+            report ;;
+          close)
+            printf '\n[harnesses.claude]\ncommand = ["/tmp/run-claude"]\n' >> ~/.config/vendetta/config.toml
+            systemctl --user restart vendetta-notify.service; tmux new-session -d -s keep
+            until_true 'vendetta agent create --provider claude --project probe --cwd "$PWD" --name probe > /tmp/created 2>&1' || cat /tmp/created
+            until_true '[ "$(vendetta agent list | jq -r ".agents[0].state")" = idle ]' || true
+            vendetta agent list | jq -c '.agents[] | {state, managed}'
+            [ ! -e /tmp/agent-exit ] || echo "ended by itself"
+            vendetta agent close "$(vendetta agent list | jq -r '.agents[0].process_key')" | jq -c .
+            report ;;
+          leave)
+            coord() { env HOME=/tmp/coord XDG_RUNTIME_DIR=/tmp/coord/run XDG_CONFIG_HOME=/tmp/coord/config XDG_STATE_HOME=/tmp/coord/state vendetta coordinator "$@"; }
+            mkdir -p -m 700 /tmp/coord /tmp/coord/run /tmp/coord/config/vendetta /tmp/coord/state
+            printf '[coordinator]\nlisten = "127.0.0.1:8760"\npublic_url = "http://127.0.0.1:8760"\n' > /tmp/coord/config/vendetta/coordinator.toml
+            coord run > /tmp/coord/log 2>&1 &
+            until_true 'coord workers >/dev/null 2>&1'
+            coord invite probe-runner 2>&1 | grep -oE '[A-Z0-9]{20}' | head -1 | vendetta coordinator join http://127.0.0.1:8760 - --name probe-runner 2>&1 | tail -1
+            until_true 'coord workers | grep -q " linked"'; coord workers
+            ls ~/.local/state/vendetta/coordinator
+            echo "leave: $(vendetta coordinator leave 2>&1 | tail -1)"
+            echo "RESULT leave: workers now: [$(coord workers 2>&1)]" ;;
+          esac
