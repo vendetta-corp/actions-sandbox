@@ -1,6 +1,7 @@
 #!/bin/bash
 # A coordinator on this runner, its program and folders apart from the action's: with no
-# argument, starts it and puts its address and a fresh code in the event's `run`.
+# argument, starts it and puts its address and a fresh code in the event's `run`. GitHub writes
+# the event's file anew for each step, so a `jq` on PATH reads the changed copy in its place.
 set -euo pipefail
 coord() {
   env HOME=/tmp/coord XDG_RUNTIME_DIR=/tmp/coord/run XDG_CONFIG_HOME=/tmp/coord/config \
@@ -19,4 +20,14 @@ echo "::add-mask::$code"
 export code
 jq '.inputs.run |= (fromjson | .enroll.code = env.code | .enroll.url = "http://127.0.0.1:8760" | tojson)' \
   "$GITHUB_EVENT_PATH" >/tmp/event.json
-cat /tmp/event.json >"$GITHUB_EVENT_PATH"
+mkdir -p /tmp/shim
+cat >/tmp/shim/jq <<'JQ'
+#!/bin/bash
+for word; do
+  [ "$word" != "$GITHUB_EVENT_PATH" ] || word=/tmp/event.json
+  words+=("$word")
+done
+exec /usr/bin/jq "${words[@]}"
+JQ
+chmod +x /tmp/shim/jq
+echo /tmp/shim >>"$GITHUB_PATH"

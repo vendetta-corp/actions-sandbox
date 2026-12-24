@@ -23,7 +23,5 @@ jobs:
         if: always()
         run: |
           cat /tmp/drive.log
-          export PATH="$HOME/.local/bin:$PATH"; date +%T
-          jq -r '.inputs.run | fromjson | .enroll.code' "$GITHUB_EVENT_PATH" | timeout 60 vendetta coordinator join http://127.0.0.1:8760 - --name again || true; date +%T
-          echo "coordinator:"; tail -5 /tmp/coord/log; curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8760/ || true
+          echo "coordinator:"; tail -5 /tmp/coord/log
           echo "workers now: [$(test/coordinator.sh workers 2>&1)]"
