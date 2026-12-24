@@ -18,7 +18,7 @@ jobs:
       - name: What will drive the agent
         run: nohup test/drive.sh >/tmp/drive.log 2>&1 </dev/null &
       - uses: ./integrations/github-action
-        env: { GH_TOKEN: stands-in-for-the-projects-own }
+        env: { GH_TOKEN: stands-in-for-the-projects-own, ANTHROPIC_API_KEY: sk-ant-none-00000000000000000000 }
       - name: What was seen
         if: always()
         run: |

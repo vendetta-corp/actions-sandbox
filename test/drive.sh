@@ -8,6 +8,8 @@ own() { vendetta agent list 2>/dev/null | jq -r ".agents[0]$1 // empty"; }
 until_true 'test/coordinator.sh workers 2>/dev/null | grep -q " linked"'
 test/coordinator.sh workers
 case $how in done|stopped|killed) ;; *) exit ;; esac
+# Taken only by a run whose config has Claude on its own login: no login at all, but no dialog.
+jq '.customApiKeyResponses = {approved: ["00000000000000000000"], rejected: []}' ~/.claude.json >/tmp/c.json && cp /tmp/c.json ~/.claude.json
 echo "the agents' GH_TOKEN: $(tmux show-environment -g GH_TOKEN)"
 until_true 'vendetta agent create --provider claude --project actions-sandbox --cwd "$PWD" --name probe >/tmp/created 2>&1' || cat /tmp/created
 until_true '[ -n "$(own .process_key)" ]'
