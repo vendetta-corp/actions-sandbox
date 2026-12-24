@@ -7,6 +7,8 @@ on:
     inputs: { name: {}, run: {} }
 permissions:
   contents: read
+  id-token: write                             # which no agent may get
+cache-mode: read
 jobs:
   agent:
     runs-on: ubuntu-latest
