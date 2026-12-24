@@ -31,7 +31,7 @@ jobs:
           curl -fsSL https://claude.ai/install.sh | bash >/dev/null
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.local/bin:$PATH"
           claude --version
-          curl -fsSL https://vendetta.sh/install.sh | bash -s -- --plugins tmux,claude --yes 2>&1 | tail -15
+          curl -fsSL https://vendetta.sh/install.sh | bash -s -- --plugins tmux --yes 2>&1 | tail -15
           vendetta --version
       - name: How Claude ends
         run: |
