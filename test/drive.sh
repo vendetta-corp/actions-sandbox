@@ -3,7 +3,7 @@
 # github-done, github-stopped, github-killed; any other name gets none.
 export PATH="$HOME/.local/bin:$PATH"
 how=$(jq -r .inputs.name "$GITHUB_EVENT_PATH"); how=${how#github-}
-until_true() { for _ in $(seq 240); do eval "$1" && return 0; sleep .5; done; echo "never: $1"; return 1; }
+until_true() { for _ in $(seq "${2:-120}"); do eval "$1" && return 0; sleep .5; done; echo "never: $1"; return 1; }
 own() { vendetta agent list 2>/dev/null | jq -r ".agents[0]$1 // empty"; }
 until_true 'test/coordinator.sh workers 2>/dev/null | grep -q " linked"'
 test/coordinator.sh workers
@@ -11,7 +11,12 @@ case $how in done|stopped|killed) ;; *) exit ;; esac
 echo "the agents' GH_TOKEN: $(tmux show-environment -g GH_TOKEN)"
 until_true 'vendetta agent create --provider claude --project actions-sandbox --cwd "$PWD" --name probe >/tmp/created 2>&1' || cat /tmp/created
 until_true '[ -n "$(own .process_key)" ]'
-until_true '[ "$(own .state)" = idle ]' || true
+until_true '[ "$(own .state)" = idle ]' 30 || {
+  vendetta agent list | jq -c '.agents[] | {provider, state, source, detail, starting}'
+  vendetta plugin list; tail -15 ~/.local/state/vendetta/worker.log
+  jq -c . ~/.claude/settings.json; ls -a ~/.claude; jq -c 'del(.projects)' ~/.claude.json | cut -c1-600
+  journalctl --user -u vendetta-notify --no-pager -o cat | tail -20
+}
 vendetta agent list | jq -c '.agents[] | {state, managed, permission_mode, cwd, project}'
 pane=$(own .pane)
 until_true '[ -n "$(tmux show-options -p -t "$pane" remain-on-exit)" ]'
