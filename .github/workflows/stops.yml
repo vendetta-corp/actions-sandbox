@@ -42,4 +42,5 @@ jobs:
           for _ in $(seq 120); do sleep 1; done
       - name: Leave
         if: always()
-        run: echo "RESULT cancel: cleanup ran"
+        run: |
+          echo "RESULT cancel: cleanup ran"
