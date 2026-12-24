@@ -1,0 +1,92 @@
+name: Probe
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Stands in for a single-use join code
+        default: ""
+      hold:
+        description: Seconds to wait at the end, to test cancelling
+        default: "0"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Hide the code
+        run: |
+          code=$(jq -r '.inputs.code // ""' "$GITHUB_EVENT_PATH")
+          [ -z "$code" ] || echo "::add-mask::$code"
+      - name: Print the code (the log must show stars)
+        env:
+          CODE: ${{ inputs.code }}
+        run: echo "code is $CODE"
+      - uses: actions/checkout@v5
+      - name: Install
+        run: |
+          . /etc/os-release; echo "$PRETTY_NAME, runtime dir ${XDG_RUNTIME_DIR:-none}"
+          sudo apt-get install -y -qq tmux >/dev/null; tmux -V
+          curl -fsSL https://claude.ai/install.sh | bash >/dev/null
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.local/bin:$PATH"
+          claude --version
+          curl -fsSL https://vendetta.sh/install.sh | bash -s -- --plugins tmux,claude --yes 2>&1 | tail -15
+          vendetta --version
+      - name: How Claude ends
+        run: |
+          cat > "$HOME/.claude.json" <<'J'
+          {"hasCompletedOnboarding": true, "customApiKeyResponses": {"approved": ["00000000000000000000"], "rejected": []}}
+          J
+          export ANTHROPIC_API_KEY=sk-ant-none-00000000000000000000
+          cat > /tmp/run-claude <<'S'
+          #!/bin/bash
+          claude "$@"; code=$?
+          echo "$code" > /tmp/agent-exit
+          exit $code
+          S
+          chmod +x /tmp/run-claude
+          end() { for _ in $(seq 40); do [ -s /tmp/agent-exit ] && break; sleep .5; done; echo "$1: exit $(cat /tmp/agent-exit 2>/dev/null || echo unknown)"; rm -f /tmp/agent-exit; tmux kill-server 2>/dev/null || true; }
+          begin() { tmux new-session -d -x 160 -y 50 -s probe /tmp/run-claude; sleep 6; tmux send-keys -t probe Enter; sleep 3; tmux capture-pane -p -t probe | grep -v '^ *$' | tail -8; }
+          begin; pkill -TERM -x claude || pkill -TERM -f '/claude'; end "SIGTERM"
+          begin; tmux send-keys -t probe -l '/exit'; sleep 1; tmux send-keys -t probe Enter; end "/exit"
+          begin; pkill -KILL -x claude || pkill -KILL -f '/claude'; end "SIGKILL"
+      - name: Worker joins a coordinator here
+        if: always()
+        run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/run-worker}"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          coord() { env HOME=/tmp/coord XDG_RUNTIME_DIR=/tmp/coord/run XDG_CONFIG_HOME=/tmp/coord/config XDG_STATE_HOME=/tmp/coord/state vendetta coordinator "$@"; }
+          mkdir -p -m 700 /tmp/coord /tmp/coord/run /tmp/coord/config/vendetta /tmp/coord/state
+          printf '[coordinator]\nlisten = "127.0.0.1:8760"\npublic_url = "http://127.0.0.1:8760"\n' > /tmp/coord/config/vendetta/coordinator.toml
+          coord run > /tmp/coord/log 2>&1 &
+          sleep 3
+          code=$(coord invite probe-runner | grep -oE '[A-Z0-9]{4,}(-[A-Z0-9]{4,})+|[A-Z0-9]{20}' | head -1)
+          echo "::add-mask::$code"
+          printf '%s' "$code" | vendetta coordinator join http://127.0.0.1:8760 - --name probe-runner
+          vendetta notify start || true
+          sleep 6
+          vendetta coordinator status || true
+          coord workers || true
+          tail -5 /tmp/coord/log
+      - name: An agent through Vendetta, then stopped
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: sk-ant-none-00000000000000000000
+        run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/run-worker}"
+          mkdir -p ~/.config/vendetta; printf '\n[harnesses.claude]\ncommand = ["/tmp/run-claude"]\n' >> ~/.config/vendetta/config.toml
+          tmux new-session -d -s keep; sleep 8
+          vendetta agent create --provider claude --project probe --cwd "$PWD" --name probe | jq -c '{process_key, conversation_key, rejected, error}' || true
+          sleep 5
+          vendetta agent list | jq -c '.agents[] | {process_key, state, provider, managed}' || true
+          key=$(vendetta agent list | jq -r '.agents[0].process_key // empty')
+          [ -n "$key" ] && vendetta agent close "$key" || true
+          for _ in $(seq 40); do [ -s /tmp/agent-exit ] && break; sleep .5; done
+          echo "closed through Vendetta: exit $(cat /tmp/agent-exit 2>/dev/null || echo unknown)"
+      - name: Leave
+        if: always()
+        run: |
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/run-worker}"
+          sleep ${{ inputs.hold }} || true
+          vendetta coordinator leave || true
+          tail -20 ~/.local/state/vendetta/worker.log 2>/dev/null || true
