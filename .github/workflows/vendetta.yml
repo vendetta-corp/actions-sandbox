@@ -41,4 +41,3 @@ jobs:
           cat /tmp/drive.log
           echo "coordinator:"; tail -5 /tmp/coord/log
           echo "workers now: [$(test/coordinator.sh workers 2>&1)]"
-          echo "what a command says first:"; vendetta coordinator leave 2>&1 | head -5
