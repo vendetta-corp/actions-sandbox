@@ -18,7 +18,10 @@ name=$(jq -r '.inputs.run | fromjson | .enroll.worker_name' "$GITHUB_EVENT_PATH"
 code=$(coord invite "$name" 2>&1 | grep -oE '[A-Z0-9]{20}' | head -1)
 echo "::add-mask::$code"
 export code
-jq '.inputs.run |= (fromjson | .enroll.code = env.code | .enroll.url = "http://127.0.0.1:8760" | tojson)' \
+# github-noreach gets an address nothing answers at.
+port=8760; [ "$name" != github-noreach ] || port=8761
+export port
+jq '.inputs.run |= (fromjson | .enroll.code = env.code | .enroll.url = "http://127.0.0.1:" + env.port | tojson)' \
   "$GITHUB_EVENT_PATH" >/tmp/event.json
 mkdir -p /tmp/shim
 cat >/tmp/shim/jq <<'JQ'

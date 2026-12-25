@@ -8,4 +8,5 @@ worker, join a coordinator, start an agent, and tell how it ended.
 
 `vendetta.yml` is a project's own workflow, with Vendetta's GitHub action copied into `integrations/`
 and a coordinator on the runner (`test/coordinator.sh`). The run's name says how its agent ends
-(`test/drive.sh`): `github-done`, `github-stopped`, `github-killed`; any other name gets no agent.
+(`test/drive.sh`): `github-done`, `github-stopped`, `github-killed`, `github-quick`, `github-failed`,
+`github-two`, `github-cancel`; `github-noreach` finds no coordinator, and any other name gets no agent.
