@@ -11,7 +11,7 @@ permissions:
   id-token: write                             # which no agent may get
 cache-mode: read
 env:
-  KIT: https://github.com/vendetta-corp/actions-sandbox/releases/download/kit-777a2d9b29936a92e3cd38f8d2141256adc670e6
+  KIT: https://github.com/vendetta-corp/actions-sandbox/releases/download/kit-41ca6a45903a7b44a4a794a5cdf84e25ff8e629e
 jobs:
   agent:
     runs-on: ubuntu-latest
