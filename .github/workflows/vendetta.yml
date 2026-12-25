@@ -1,5 +1,6 @@
-# As a project's own (docs.vendetta.sh/running/hosts), less Tailscale and the token: a coordinator
-# on the runner takes the place of the one Vendetta names. How the agent ends is the run's name.
+# As a project's own (docs.vendetta.sh/running/hosts), less the token agents push with. A run whose
+# coordinator is https://coordinator.example has one on the runner in its place and no Tailscale, and
+# its name says how its agent ends. Vendetta v0.1.1-live is no release: it is the kit of kit.yml.
 name: Vendetta agent
 run-name: ${{ inputs.name }}
 on:
@@ -9,20 +10,33 @@ permissions:
   contents: read
   id-token: write                             # which no agent may get
 cache-mode: read
+env:
+  KIT: https://github.com/vendetta-corp/actions-sandbox/releases/download/kit-99a7aaa145ec6b88cab937d594bcbacc915b1907
 jobs:
   agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: A coordinator here
+        if: contains(inputs.run, 'https://coordinator.example')
         run: test/coordinator.sh
       - name: What will drive the agent
+        if: contains(inputs.run, 'https://coordinator.example')
         run: nohup test/drive.sh >/tmp/drive.log 2>&1 </dev/null &
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        if: ${{ !contains(inputs.run, 'https://coordinator.example') }}
+        with:
+          oauth-client-id: ${{ vars.TS_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:vendetta-run
+          log-mode: quiet
       - uses: ./integrations/github-action
-        env: { GH_TOKEN: stands-in-for-the-projects-own, ANTHROPIC_API_KEY: sk-ant-none-00000000000000000000 }
+        env:
+          GH_TOKEN: stands-in-for-the-projects-own
+          VENDETTA_RELEASE_URL: ${{ contains(inputs.run, 'v0.1.1-live') && env.KIT || '' }}
       - name: What was seen
-        if: always()
+        if: always() && contains(inputs.run, 'https://coordinator.example')
         run: |
           cat /tmp/drive.log
           echo "coordinator:"; tail -5 /tmp/coord/log
