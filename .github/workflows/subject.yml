@@ -1,0 +1,16 @@
+# What GitHub names a run here in its OpenID Connect token: the subject a trust credential needs. The
+# token itself is never printed.
+name: Subject
+on: workflow_dispatch
+permissions:
+  id-token: write
+jobs:
+  subject:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=nobody" | jq -r .value)
+          echo "::add-mask::$token"
+          part=$(cut -d. -f2 <<<"$token" | tr '_-' '/+'); while [ $((${#part} % 4)) -ne 0 ]; do part="$part="; done
+          base64 -d <<<"$part" | jq '{iss, sub, ref, event_name}'
