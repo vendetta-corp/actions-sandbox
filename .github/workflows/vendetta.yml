@@ -14,7 +14,7 @@ env:
   KIT: https://github.com/vendetta-corp/actions-sandbox/releases/download/kit-41ca6a45903a7b44a4a794a5cdf84e25ff8e629e
 jobs:
   agent:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -31,10 +31,15 @@ jobs:
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:vendetta-run
           log-mode: quiet
+      - name: Watch the agent's pane
+        run: nohup test/pane.sh >/tmp/pane.log 2>&1 </dev/null &
       - uses: ./integrations/github-action
         env:
           GH_TOKEN: stands-in-for-the-projects-own
           VENDETTA_RELEASE_URL: ${{ contains(inputs.run, 'v0.1.1-live') && env.KIT || '' }}
+      - name: What the pane did
+        if: always()
+        run: cat /tmp/pane.log
       - name: What was seen
         if: always() && contains(inputs.run, 'https://coordinator.example')
         run: |
