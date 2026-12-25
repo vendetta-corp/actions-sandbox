@@ -1,0 +1,48 @@
+# Builds what a runner installs from one public commit of vendetta-corp/vendetta, laid out as a
+# release (scripts/release/pack.sh there): the core and the tmux plugin, for Linux x86_64. It is kept as
+# a prerelease here, kit-COMMIT, whose address vendetta.yml gives the action in
+# VENDETTA_RELEASE_URL. Started by hand, before the runs: a run's code lives 10 minutes, a build longer.
+name: Kit
+run-name: Kit ${{ inputs.commit }}
+on:
+  workflow_dispatch:
+    inputs:
+      commit: { description: "A commit of vendetta-corp/vendetta, all 40 characters", required: true }
+permissions:
+  contents: write                             # the prerelease
+cache-mode: none
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ inputs.commit }}
+      TARGET: x86_64-unknown-linux-gnu
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - name: One commit, by its whole name
+        run: '[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v5
+        with:
+          repository: vendetta-corp/vendetta
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Build
+        run: |
+          sudo apt-get install -y -qq clang pkg-config >/dev/null
+          export VENDETTA_REVISION="$COMMIT" VENDETTA_IMAGE_SOURCES="$(sh integrations/sandbox/sources.sh)"
+          packages="$(source ./install.sh; plugin_entries integrations/plugins.txt core,tmux |
+            awk '$1 == "bin" && $3 != "-" { printf "-p %s ", $3 }')"
+          cargo build --release --locked $packages
+      - name: Pack
+        run: |
+          bash scripts/release/pack.sh binaries out "$TARGET" target/release | grep -v ^skip
+          # No app here: a page in the web client's place.
+          mkdir -p web/dist && echo 'Not in this kit' >web/dist/index.html
+          bash scripts/release/pack.sh kit out
+          cd out && sha256sum -- *.tar.gz | tee SHA256SUMS
+      - name: Keep it
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "kit-$COMMIT" out/* --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Test kit ${COMMIT:0:9}" --notes "Built from vendetta-corp/vendetta@$COMMIT for the tests here. Not a release of Vendetta."
